@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import { Routes, Route, Link, Navigate } from 'react-router-dom'
 import { supabase } from './supabase'
@@ -22,6 +21,8 @@ const ageFrom = date => {
   ) age--
   return age >= 0 ? age : ''
 }
+
+const validJerseyNumber = value => /^[0-9]{1,10}$/.test(value)
 
 async function uploadImage(bucket, file, folder) {
   if (!file) return null
@@ -94,8 +95,83 @@ async function removePlayerPhotos(paths, includeAllPlayerPhotos = false) {
   return allPaths.length
 }
 
+function usePlayerStats(playerId) {
+  const [stats, setStats] = useState({})
+
+  useEffect(() => {
+    supabase.rpc('get_player_career_stats').then(({ data, error }) => {
+      if (error) {
+        console.error('Player stats:', error.message)
+        return
+      }
+      setStats(Object.fromEntries((data || []).map(x => [x.player_id, x])))
+    })
+  }, [playerId])
+
+  return stats
+}
+
+function PlayerCard({ player, stats, priceLabel, price, bidder }) {
+  return <div className="pc">
+    <div className="pc-photo">
+      {player.photo_url ? <img src={player.photo_url} alt={player.name} /> : <span>🏏</span>}
+    </div>
+    <div className="pc-body">
+      <div className="pc-tag">PLAYER #{player.registration_no} · JERSEY {player.jersey_number ?? '—'}</div>
+      <h2>{player.name}</h2>
+      <p>{player.role} · {player.age} years</p>
+
+      <div className="pc-stats">
+        <div><b>{stats?.matches ?? '—'}</b><span>Matches</span></div>
+        <div><b>{stats?.runs ?? '—'}</b><span>Runs</span></div>
+        <div><b>{stats?.wickets ?? '—'}</b><span>Wickets</span></div>
+        <div><b>{stats?.strike_rate ?? '—'}</b><span>Strike Rate</span></div>
+        <div><b>{stats?.economy ?? '—'}</b><span>Economy</span></div>
+      </div>
+
+      <div className="pc-money">
+        <div><span>Base price</span><b>{money(player.base_price || BASE_PRICE)} PTS</b></div>
+        <div className="pc-main"><span>{priceLabel}</span><b>{price}</b></div>
+      </div>
+      {bidder && <div className="pc-bidder">{bidder}</div>}
+    </div>
+  </div>
+}
+
+const extraCss = `
+.auction-stage>.pc{grid-column:1/-1;margin:0}
+.pc{display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:20px;width:100%;box-sizing:border-box;padding:18px;border-radius:18px;background:linear-gradient(135deg,#0b1f4d,#132f6b);color:#fff;border:2px solid #f5c542;margin:12px 0}
+.pc-photo{aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:#06122e;display:grid;place-items:center;font-size:64px}
+.pc-photo img{width:100%;height:100%;object-fit:contain}
+.pc-body{display:flex;flex-direction:column;gap:12px;min-width:0}
+.pc .pc-body h2{margin:0;color:#fff;font-size:30px;overflow-wrap:anywhere}
+.pc .pc-body p{margin:0;color:#cbd5e1}
+.pc-tag{color:#f5c542;font-weight:700;font-size:13px}
+.pc-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.pc-stats div,.pc-money div{background:rgba(255,255,255,.1);border-radius:10px;padding:10px;text-align:center}
+.pc-stats b{display:block;font-size:22px}
+.pc-stats span,.pc-money span{display:block;font-size:12px;color:#cbd5e1}
+.pc-money{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+.pc-money b{font-size:20px}
+.pc-money .pc-main{background:#f5c542;color:#111827}
+.pc-money .pc-main span{color:#111827}
+.pc-money .pc-main b{font-size:28px}
+.pc-bidder{display:flex;flex-wrap:wrap;gap:8px}
+.pc .pc-bidder>div{flex:1 1 160px;padding:10px 14px;border-radius:10px;background:#fff;border:2px solid #cbd5e1;box-shadow:0 3px 0 #94a3b8;overflow-wrap:anywhere}
+.pc .pc-bidder>button.secondary{background:rgba(255,255,255,.1);color:#fff;border:0;box-shadow:none;border-radius:10px;padding:10px;font-size:22px;font-weight:700;text-align:center}
+.pc-bidder span{display:block;font-size:12px;color:#475569}
+.pc-bidder b{display:block;font-size:22px;color:#0f172a}
+.bid-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.bid-grid button.bid-card{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;height:100%;margin:0;padding:14px;border-radius:14px;background:#fff;color:#0f172a;border:2px solid #cbd5e1}
+.bid-grid button.bid-card.top{background:#fff;border:3px solid #f5c542}
+.bid-card img{width:56px;height:56px;object-fit:contain}
+.auction-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:16px;border-top:2px solid #cbd5e1;clear:both}
+@media(max-width:640px){.pc{grid-template-columns:1fr}.pc-photo{width:100%;max-width:260px;margin:0 auto}.pc-stats{grid-template-columns:repeat(3,1fr)}}
+`
+
 function Layout({ children }) {
   return <>
+    <style>{extraCss}</style>
     <header>
       <Link to="/" className="brand">🏏 TPL <span>AUCTION</span></Link>
       <nav>
@@ -123,7 +199,12 @@ function Home() {
 }
 
 function Register() {
-  const [form, setForm] = useState({ name: '', dob: '', role: 'Batter' })
+  const [form, setForm] = useState({
+    name: '',
+    dob: '',
+    role: 'Batter',
+    jersey_number: ''
+  })
   const [photo, setPhoto] = useState(null)
   const [preview, setPreview] = useState('')
   const [busy, setBusy] = useState(false)
@@ -135,7 +216,11 @@ function Register() {
   useEffect(() => {
     supabase.from('auction_settings').select('registration_open').eq('id', 1).maybeSingle()
       .then(({ data, error }) => {
-        if (!error) setRegistrationOpen(data?.registration_open ?? false)
+        if (error) {
+          setMsg(`Status load nahi hua: ${error.message}`)
+          return
+        }
+        setRegistrationOpen(data?.registration_open ?? false)
       })
   }, [])
 
@@ -149,7 +234,13 @@ function Register() {
     return () => URL.revokeObjectURL(url)
   }, [photo])
 
-  const change = e => setForm({ ...form, [e.target.name]: e.target.value })
+  const change = e => {
+    const { name, value } = e.target
+
+    if (name === 'jersey_number' && !/^[0-9]*$/.test(value)) return
+
+    setForm({ ...form, [name]: value })
+  }
 
   async function submit(e) {
     e.preventDefault()
@@ -161,6 +252,10 @@ function Register() {
     }
     if (!age || age < 10 || age > 100) {
       setMsg('Please enter a valid date of birth.')
+      return
+    }
+    if (!validJerseyNumber(form.jersey_number)) {
+      setMsg('Please enter a valid jersey number.')
       return
     }
     if (registrationOpen !== true) {
@@ -182,6 +277,7 @@ function Register() {
         date_of_birth: form.dob,
         age,
         role: form.role,
+        jersey_number: form.jersey_number,
         photo_path: uploaded.path,
         photo_url: uploaded.url
       }).select('registration_no').single()
@@ -189,7 +285,7 @@ function Register() {
       if (error) throw error
 
       setMsg(`Registration successful! Your registration number is ${row.registration_no}.`)
-      setForm({ name: '', dob: '', role: 'Batter' })
+      setForm({ name: '', dob: '', role: 'Batter', jersey_number: '' })
       setPhoto(null)
       e.target.reset()
     } catch (err) {
@@ -228,6 +324,21 @@ function Register() {
         <select name="role" value={form.role} onChange={change}>
           {roles.map(r => <option key={r}>{r}</option>)}
         </select>
+      </label>
+
+      <label>Jersey Number
+        <input
+          type="text"
+          name="jersey_number"
+          value={form.jersey_number}
+          onChange={change}
+          inputMode="numeric"
+          pattern="[0-9]{1,10}"
+          maxLength={10}
+          placeholder="Enter jersey number"
+          required
+        />
+        <small>Enter digits only. Leading zeros are preserved. Duplicate jersey numbers are allowed.</small>
       </label>
 
       <label>Player photo
@@ -315,7 +426,8 @@ function Admin() {
   const [playerEditForm, setPlayerEditForm] = useState({
     name: '',
     dob: '',
-    role: 'Batter'
+    role: 'Batter',
+    jersey_number: ''
   })
 
   const [purse, setPurse] = useState('')
@@ -323,6 +435,7 @@ function Admin() {
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(Boolean(sessionStorage.getItem(TOKEN_KEY)))
   const [restartChoiceOpen, setRestartChoiceOpen] = useState(false)
+  const stats = usePlayerStats(current?.current_player_id)
 
   async function load(activeToken = token) {
     if (!activeToken) return
@@ -613,7 +726,6 @@ function Admin() {
     }
   }
 
-
   async function auctionAction(action, playerId = null) {
     await runRpc('auction_admin_action', {
       p_action: action,
@@ -675,7 +787,8 @@ function Admin() {
     setPlayerEditForm({
       name: player.name || '',
       dob: player.date_of_birth || '',
-      role: player.role || 'Batter'
+      role: player.role || 'Batter',
+      jersey_number: player.jersey_number == null ? '' : String(player.jersey_number)
     })
   }
 
@@ -683,12 +796,18 @@ function Admin() {
     e.preventDefault()
     if (!editingPlayer) return
 
+    if (!validJerseyNumber(playerEditForm.jersey_number)) {
+      setStatus('Please enter a valid jersey number.')
+      return
+    }
+
     const success = await runRpc('admin_update_player', {
       p_player_id: editingPlayer.id,
       p_name: playerEditForm.name.trim(),
       p_date_of_birth: playerEditForm.dob,
-      p_role: playerEditForm.role
-    }, 'Player details updated. Existing photo and registration number are unchanged.')
+      p_role: playerEditForm.role,
+      p_jersey_number: playerEditForm.jersey_number
+    }, 'Player details and jersey number updated. Existing photo and registration number are unchanged.')
 
     if (success) setEditingPlayer(null)
   }
@@ -735,6 +854,7 @@ function Admin() {
       const data = genuinePlayers.map(p => ({
         'Registration No.': p.registration_no,
         'Player Name': p.name,
+        'Jersey Number': p.jersey_number ?? '',
         'Date of Birth': p.date_of_birth || '',
         Age: p.age,
         Role: p.role,
@@ -776,7 +896,16 @@ function Admin() {
           <div className="eyebrow">CONTROL ROOM</div>
           <h1>Admin Dashboard</h1>
         </div>
-        <button className="small secondary" onClick={logout}>Sign out</button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button
+            className={settings?.registration_open ? 'small' : 'small secondary'}
+            onClick={() => updateRegistrationSetting(!settings?.registration_open)}
+            disabled={busy}
+          >
+            {settings?.registration_open ? 'Stop Registrations' : 'Open Registrations'}
+          </button>
+          <button className="small secondary" onClick={logout}>Sign out</button>
+        </div>
       </div>
 
       <div className="stats">
@@ -791,21 +920,6 @@ function Admin() {
         <button className="small secondary" onClick={() => load()}>Refresh</button>
       </div>
       {status && <div className="notice">{status}</div>}
-    </div>
-
-    <div className="panel">
-      <h2>Registration control</h2>
-      <p className="muted">Turn registration off when the submission period ends.</p>
-      <div className="row spread">
-        <strong>Player registration</strong>
-        <button
-          className={settings?.registration_open ? '' : 'secondary'}
-          onClick={() => updateRegistrationSetting(!settings?.registration_open)}
-          disabled={busy}
-        >
-          {settings?.registration_open ? 'OPEN — Stop registrations' : 'CLOSED — Open registrations'}
-        </button>
-      </div>
     </div>
 
     <div className="panel">
@@ -992,23 +1106,24 @@ function Admin() {
             <option value="">Choose player</option>
             {genuinePlayers.filter(p => p.status === 'registered' || p.status === 'unsold').map(p => (
               <option key={p.id} value={p.id}>
-                #{p.registration_no} · {p.name}
+                #{p.registration_no} · {p.name} · Jersey Number {p.jersey_number ?? '—'}
               </option>
             ))}
           </select>
         </label>
       </>}
 
-      {currentPlayer && <div className="notice">
-        Current player: <b>{currentPlayer.name}</b>
-        <br />
-        Base price: <b>{money(currentPlayer.base_price || BASE_PRICE)} pts</b>
-        <br />
-        Current bid: <b>{money(currentBid)} pts</b>
-        <br />
-        Highest bidder: <b>{highestTeam?.name || 'No bids yet'}</b>
-        {currentBid > 0 && <><br />Next bid: <b>{money(nextBid)} pts</b></>}
-      </div>}
+      {currentPlayer && <PlayerCard
+        player={currentPlayer}
+        stats={stats[currentPlayer.id]}
+        priceLabel="Current bid"
+        price={`${money(currentBid)} PTS`}
+        bidder={
+          <button type="button" className="secondary" style={{ pointerEvents: 'none' }}>
+            Bidder - {highestTeam?.name || 'No bids yet'}
+          </button>
+        }
+      />}
 
       <h3>Tap a team to place a bid</h3>
       <p className="muted">
@@ -1016,7 +1131,7 @@ function Admin() {
         The first bid is {money(BASE_PRICE + BID_INCREMENT)} points.
       </p>
 
-      <div className="team-grid">
+      <div className="bid-grid">
         {teams.map(t => {
           const isHighest = current?.highest_bid_team_id === t.id
           const canAfford = Number(t.remaining_purse || 0) >= nextBid
@@ -1024,38 +1139,24 @@ function Admin() {
           return <button
             key={t.id}
             type="button"
-            className={isHighest ? '' : 'secondary'}
-            disabled={
-              busy ||
-              !currentPlayer ||
-              current?.status !== 'live' ||
-              !canAfford
-            }
+            className={isHighest ? 'bid-card top' : 'bid-card'}
+            disabled={busy || !currentPlayer || current?.status !== 'live' || !canAfford}
             onClick={() => bidForTeam(t.id)}
           >
-           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            {t.logo_url && (
-              <img
-              src={t.logo_url}
-              alt=""
-              style={{ width: 48, height: 48, aspectRatio: '1 / 1', objectFit: 'contain', display: 'block', margin: '0 auto 6px',
-        borderRadius: 4 }}
-              />
-              )}
-              <b>{t.name}</b>
-              <span>{isHighest ? '★ Highest bidder' : 'Place bid'}</span>
-              <small>Remaining Balance  {money(t.remaining_purse)} </small>
-              </div>
+            {t.logo_url && <img src={t.logo_url} alt="" />}
+            <b>{t.name}</b>
+            <span>{isHighest ? '★ Highest bidder' : 'Place bid'}</span>
+            <small>Balance: {money(t.remaining_purse)} pts</small>
           </button>
         })}
       </div>
 
-      {currentPlayer && <div className="row wrap">
+      {currentPlayer && <div className="auction-actions">
         <button
           disabled={busy || !current?.highest_bid_team_id || currentBid <= 0}
           onClick={sellPlayer}
         >
-          SOLD — Assign Player
+          SOLD
         </button>
         <button
           className="secondary"
@@ -1186,6 +1287,24 @@ function Admin() {
               {roles.map(r => <option key={r}>{r}</option>)}
             </select>
           </label>
+          <label>Jersey Number
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]{1,10}"
+              maxLength={10}
+              value={playerEditForm.jersey_number}
+              onChange={e => {
+                const value = e.target.value
+                if (/^[0-9]*$/.test(value)) {
+                  setPlayerEditForm({ ...playerEditForm, jersey_number: value })
+                }
+              }}
+              placeholder="Enter jersey number"
+              required
+            />
+            <small>Leading zeros are preserved. Duplicate jersey numbers are allowed.</small>
+          </label>
           <div className="row wrap">
             <button disabled={busy}>Save Player</button>
             <button type="button" className="secondary" onClick={() => setEditingPlayer(null)} disabled={busy}>
@@ -1201,6 +1320,7 @@ function Admin() {
             <tr>
               <th>No.</th>
               <th>Player</th>
+              <th>Jersey Number</th>
               <th>Age / Role</th>
               <th>Status</th>
               <th>Actions</th>
@@ -1215,6 +1335,7 @@ function Admin() {
                   <b>{p.name}</b>
                 </div>
               </td>
+              <td>{p.jersey_number ?? '—'}</td>
               <td>{p.age} · {p.role}</td>
               <td>{p.status}</td>
               <td>
@@ -1228,7 +1349,7 @@ function Admin() {
                 </div>
               </td>
             </tr>)}
-            {!genuinePlayers.length && <tr><td colSpan="5">No registrations yet.</td></tr>}
+            {!genuinePlayers.length && <tr><td colSpan="6">No registrations yet.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -1242,6 +1363,7 @@ function Auction() {
   const [teams, setTeams] = useState([])
   const [bids, setBids] = useState([])
   const [playerCounts, setPlayerCounts] = useState({})
+  const stats = usePlayerStats(state?.current_player_id)
 
   async function load() {
     const [s, p, t, b] = await Promise.all([
@@ -1296,34 +1418,21 @@ function Auction() {
 
     <div className="auction-stage">
       {player ? <>
-        <div className="player-photo">
-          {player.photo_url ? <img src={player.photo_url} alt={player.name} /> : <div className="placeholder">🏏</div>}
-        </div>
-        <div className="player-info">
-          <div className="eyebrow">PLAYER #{player.registration_no}</div>
-          <h2>{player.name}</h2>
-          <p>{player.role} <span>·</span> {player.age} years</p>
-
-          <div className="auction-price">
-            <small>
-              {player.status === 'sold' ? 'SOLD TO' : player.status === 'unsold' ? 'UNSOLD' : 'CURRENT BID'}
-            </small>
-            <strong>
-              {player.status === 'sold'
-                ? winningTeam?.name || 'Team'
-                : player.status === 'unsold'
-                  ? 'UNSOLD'
-                  : `${money(currentBid || player.base_price || BASE_PRICE)} PTS`}
-            </strong>
-          </div>
-
-          {player.status === 'sold' && <div className="sold-label">SOLD TO {winningTeam?.name?.toUpperCase()}</div>}
-
-          {player.status === 'current' && <>
-            <p>Highest bidder: <b>{highestTeam?.name || 'No bids yet'}</b></p>
-            {currentBid > 0 && <p>Current highest bid: <b>{money(currentBid)} pts</b></p>}
-          </>}
-        </div>
+        <PlayerCard
+          player={player}
+          stats={stats[player.id]}
+          priceLabel={player.status === 'sold' ? 'SOLD TO' : player.status === 'unsold' ? 'RESULT' : 'CURRENT BID'}
+          price={player.status === 'sold'
+            ? winningTeam?.name || 'Team'
+            : player.status === 'unsold'
+              ? 'UNSOLD'
+              : `${money(currentBid || player.base_price || BASE_PRICE)} PTS`}
+          bidder={player.status === 'current' &&
+          <button type="button" className="secondary" style={{ pointerEvents: 'none' }}>
+            Bidder - {highestTeam?.name || 'No bids yet'}
+          </button>
+          }
+        />
       </> : <div className="waiting">
         <div>🏏</div>
         <h2>Auction will begin shortly</h2>
@@ -1362,7 +1471,7 @@ function Teams() {
   async function load() {
     const { data } = await supabase
       .from('teams')
-      .select('*,players(id,name,age,role,photo_url,status,is_test,registration_no)')
+      .select('*,players(id,name,age,role,photo_url,status,is_test,registration_no,jersey_number)')
       .order('name')
 
     setTeams(data || [])
@@ -1443,7 +1552,7 @@ function Teams() {
               lineHeight: 1.4,
               overflowWrap: 'anywhere'
             }}>
-              {p.name}
+              {p.name} · Jersey Number {p.jersey_number ?? '—'}
             </b>
           </div>)}
         </div>
