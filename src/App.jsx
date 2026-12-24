@@ -159,6 +159,13 @@ const extraCss = `
 .pc-bidder{display:flex;flex-wrap:wrap;gap:8px}
 .pc .pc-bidder>div{flex:1 1 160px;padding:10px 14px;border-radius:10px;background:#fff;border:2px solid #cbd5e1;box-shadow:0 3px 0 #94a3b8;overflow-wrap:anywhere}
 .pc .pc-bidder>button.secondary{background:rgba(255,255,255,.1);color:#fff;border:0;box-shadow:none;border-radius:10px;padding:10px;font-size:22px;font-weight:700;text-align:center}
+nav a[href="/admin"]{margin-left:14px;padding-left:24px;border-left:2px solid currentColor}
+.squad{display:flex;flex-direction:column;gap:6px;margin-top:16px}
+.squad-card{display:flex;align-items:center;gap:12px;padding:4px 10px;border-radius:10px;background:#132f6b;border:1px solid #f5c542;color:#fff}
+.squad-card img,.squad-card .no-photo{width:36px;height:36px;object-fit:cover;border-radius:6px;flex-shrink:0;display:grid;place-items:center;background:#06122e}
+.squad-card>div{flex:1;min-width:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 12px}
+.squad-card b{font-size:15px;overflow-wrap:anywhere}
+.squad-card small{color:#cbd5e1;font-size:13px}
 .pc-bidder span{display:block;font-size:12px;color:#475569}
 .pc-bidder b{display:block;font-size:22px;color:#0f172a}
 .bid-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
@@ -1509,51 +1516,15 @@ function Teams() {
           <b>{soldPlayers.length} players</b>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
-          {soldPlayers.map(p => <div
-            key={p.id}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              padding: '1px 10px',
-              border: '1px solid #e2e8f0',
-              borderRadius: 10,
-              background: '#19eb2b',
-              color: '#0f172a'
-            }}
-          >
+        <div className="squad">
+          {soldPlayers.map(p => <div className="squad-card" key={p.id}>
             {p.photo_url
-              ? <img
-                  src={p.photo_url}
-                  alt={p.name}
-                  style={{
-                    width: 48,
-                    height: 48,
-                    objectFit: 'cover',
-                    borderRadius: 8,
-                    flexShrink: 0
-                  }}
-                />
-              : <span style={{
-                  width: 48,
-                  height: 48,
-                  display: 'grid',
-                  placeItems: 'center',
-                  background: '#f1f5f9',
-                  borderRadius: 8,
-                  flexShrink: 0
-                }}>🏏</span>}
-
-            <b style={{
-              color: '#0f172a',
-              fontSize: 15,
-              fontWeight: 700,
-              lineHeight: 1.4,
-              overflowWrap: 'anywhere'
-            }}>
-              {p.name} · Jersey Number {p.jersey_number ?? '—'}
-            </b>
+              ? <img src={p.photo_url} alt={p.name} />
+              : <span className="no-photo">🏏</span>}
+            <div>
+              <b>{p.name}</b>
+              <small>Jersey Number {p.jersey_number ?? '—'}</small>
+            </div>
           </div>)}
         </div>
 
