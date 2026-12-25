@@ -225,7 +225,7 @@ function Register() {
     supabase.from('auction_settings').select('registration_open').eq('id', 1).maybeSingle()
       .then(({ data, error }) => {
         if (error) {
-          setMsg(`Status load nahi hua: ${error.message}`)
+          setMsg(`Unable to load status: ${error.message}`)
           return
         }
         setRegistrationOpen(data?.registration_open ?? false)
