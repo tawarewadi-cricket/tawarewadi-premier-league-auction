@@ -166,6 +166,7 @@ nav a[href="/admin"]{margin-left:14px;padding-left:24px;border-left:2px solid cu
 .squad-card>div{flex:1;min-width:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 12px}
 .squad-card b{font-size:15px;overflow-wrap:anywhere}
 .squad-card small{color:#cbd5e1;font-size:13px}
+.view-home>.teams-panel,.view-teams>:not(.admin-head):not(.teams-panel):not(.notice){display:none}
 .pc-bidder span{display:block;font-size:12px;color:#475569}
 .pc-bidder b{display:block;font-size:22px;color:#0f172a}
 .bid-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
@@ -419,6 +420,8 @@ function Login({ onLogin }) {
 function Admin() {
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY))
   const [players, setPlayers] = useState([])
+  const [nameMatches, setNameMatches] = useState([])
+  const [showTeams, setShowTeams] = useState(false)
   const [teams, setTeams] = useState([])
   const [settings, setSettings] = useState(null)
   const [current, setCurrent] = useState(null)
@@ -460,6 +463,9 @@ function Admin() {
     }
 
     setPlayers(data?.players || [])
+
+    supabase.rpc('admin_name_suggestions', { p_admin_token: activeToken })
+      .then(({ data: matches }) => setNameMatches(matches || []))
     setTeams(data?.teams || [])
     setSettings(data?.settings || null)
     setCurrent(data?.state || null)
@@ -784,9 +790,23 @@ function Admin() {
     )
     if (!confirmed) return
 
-    await runRpc('admin_delete_player', {
+    // list se turant hatao, database ka kaam peeche chalega
+    setPlayers(list => list.filter(p => p.id !== player.id))
+
+    const success = await runRpc('admin_delete_player', {
       p_player_id: player.id
     }, `${player.name} deleted.`)
+
+    if (!success) {
+      await load(token)
+      return
+    }
+
+    if (player.photo_path) {
+      removePlayerPhotos([player.photo_path]).catch(error =>
+        setStatus(`${player.name} deleted, but photo was not removed: ${error.message}`)
+      )
+    }
   }
 
   function startEditPlayer(player) {
@@ -896,8 +916,8 @@ function Admin() {
   if (checking) return <section className="panel narrow"><h2>Checking admin session...</h2></section>
   if (!token) return <Login onLogin={t => { setToken(t); setChecking(false); load(t) }} />
 
-  return <section className="stack">
-    <div className="panel">
+  return <section className={showTeams ? 'stack view-teams' : 'stack view-home'}>
+    <div className="panel admin-head">
       <div className="row spread">
         <div>
           <div className="eyebrow">CONTROL ROOM</div>
@@ -910,6 +930,9 @@ function Admin() {
             disabled={busy}
           >
             {settings?.registration_open ? 'Stop Registrations' : 'Open Registrations'}
+          </button>
+          <button className="small secondary" onClick={() => setShowTeams(true)}>
+            Teams & Common Purse
           </button>
           <button className="small secondary" onClick={logout}>Sign out</button>
         </div>
@@ -929,7 +952,36 @@ function Admin() {
       {status && <div className="notice">{status}</div>}
     </div>
 
-    <div className="panel">
+    {nameMatches.length > 0 && <div className="panel">
+      <h2>Possible same player</h2>
+      {nameMatches.map(m => <div
+        key={`${m.player_id}-${m.old_name}`}
+        style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 10 }}
+      >
+        <b>Jersey {m.jersey_number}</b>
+        {['left', 'right'].map(side => <button
+          key={side}
+          className="small secondary"
+          disabled={busy}
+          onClick={() => {
+            const keep = side === 'left' ? m.old_name : m.new_name
+            if (!window.confirm(`Same player? "${keep}" name will be kept.`)) return
+            runRpc('admin_resolve_name', {
+              p_player_id: m.player_id,
+              p_old_name: m.old_name,
+              p_keep: side
+            }, `Name saved: ${keep}`)
+          }}
+        >
+          {side === 'left' ? `Keep Left: ${m.old_name} (old)` : `Keep Right: ${m.new_name} (new)`}
+        </button>)}
+      </div>)}
+    </div>}
+
+    <div className="panel teams-panel">
+      <button type="button" className="small secondary" onClick={() => setShowTeams(false)}>
+        ← Back
+      </button>
       <h2>Teams & common purse</h2>
 
       <form className="form" onSubmit={addTeam}>
@@ -1062,9 +1114,19 @@ function Admin() {
             ? `Common purse configured: ${money(settings?.default_purse)} points per team.`
             : 'Save the common purse before starting the auction.'}
       </div>
+      <button
+        type="button"
+        style={{ width: '100%', marginTop: 16 }}
+        onClick={() => {
+          setShowTeams(false)
+          setTimeout(() => document.getElementById('auction-controls')?.scrollIntoView(), 0)
+        }}
+      >
+        ← Back to Auction
+      </button>
     </div>
 
-    <div className="panel">
+    <div id="auction-controls" className="panel">
       <h2>Auction controls</h2>
       <div className="row wrap">
         <button
@@ -1262,7 +1324,44 @@ function Admin() {
         </button>
       </div>
 
-      {editingPlayer && <div className="panel" style={{ marginBottom: 16 }}>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>No.</th>
+              <th>Player</th>
+              <th>Jersey Number</th>
+              <th>Age / Role</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {genuinePlayers.map(p => [<tr key={p.id}>
+              <td>{p.registration_no}</td>
+              <td>
+                <div className="player-cell">
+                  {p.photo_url && <img src={p.photo_url} alt="" />}
+                  <b>{p.name}</b>
+                </div>
+              </td>
+              <td>{p.jersey_number ?? '—'}</td>
+              <td>{p.age} · {p.role}</td>
+              <td>{p.status}</td>
+              <td>
+                <div className="row wrap">
+                  <button className="small secondary" onClick={() => startEditPlayer(p)} disabled={busy}>
+                    Edit
+                  </button>
+                  <button className="small secondary" onClick={() => deletePlayer(p)} disabled={busy}>
+                    Delete
+                  </button>
+                </div>
+              </td>
+            </tr>,
+            editingPlayer?.id === p.id && <tr key={`${p.id}-edit`}>
+              <td colSpan="6">
+                <div className="panel" style={{ position: 'sticky', left: 0, maxWidth: 'calc(100vw - 72px)', border: '2px solid #f5c542' }}>
         <h3>Edit Player — #{editingPlayer.registration_no}</h3>
         <p className="muted">Player photo and registration number will remain unchanged.</p>
         <form className="form" onSubmit={savePlayerEdit}>
@@ -1319,43 +1418,9 @@ function Admin() {
             </button>
           </div>
         </form>
-      </div>}
-
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>No.</th>
-              <th>Player</th>
-              <th>Jersey Number</th>
-              <th>Age / Role</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {genuinePlayers.map(p => <tr key={p.id}>
-              <td>{p.registration_no}</td>
-              <td>
-                <div className="player-cell">
-                  {p.photo_url && <img src={p.photo_url} alt="" />}
-                  <b>{p.name}</b>
-                </div>
+      </div>
               </td>
-              <td>{p.jersey_number ?? '—'}</td>
-              <td>{p.age} · {p.role}</td>
-              <td>{p.status}</td>
-              <td>
-                <div className="row wrap">
-                  <button className="small secondary" onClick={() => startEditPlayer(p)} disabled={busy}>
-                    Edit
-                  </button>
-                  <button className="small secondary" onClick={() => deletePlayer(p)} disabled={busy}>
-                    Delete
-                  </button>
-                </div>
-              </td>
-            </tr>)}
+            </tr>])}
             {!genuinePlayers.length && <tr><td colSpan="6">No registrations yet.</td></tr>}
           </tbody>
         </table>
