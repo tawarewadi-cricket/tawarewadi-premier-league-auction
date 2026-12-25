@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Routes, Route, Link, Navigate } from 'react-router-dom'
 import { supabase } from './supabase'
 
@@ -161,17 +161,23 @@ const extraCss = `
 .pc .pc-bidder>button.secondary{background:rgba(255,255,255,.1);color:#fff;border:0;box-shadow:none;border-radius:10px;padding:10px;font-size:22px;font-weight:700;text-align:center}
 nav a[href="/admin"]{margin-left:14px;padding-left:24px;border-left:2px solid currentColor}
 .squad{display:flex;flex-direction:column;gap:6px;margin-top:16px}
-.squad-card{display:flex;align-items:center;gap:12px;padding:4px 10px;border-radius:10px;background:#132f6b;border:1px solid #f5c542;color:#fff}
-.squad-card img,.squad-card .no-photo{width:36px;height:36px;object-fit:cover;border-radius:6px;flex-shrink:0;display:grid;place-items:center;background:#06122e}
-.squad-card>div{flex:1;min-width:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 12px}
+.squad-card{display:flex;align-items:center;gap:12px;padding:6px 10px;border-radius:10px;background:rgba(148,163,184,.12);border:1px solid rgba(148,163,184,.35);color:inherit}
+.squad-card img,.squad-card .no-photo{width:36px;height:36px;object-fit:cover;border-radius:6px;flex-shrink:0;display:grid;place-items:center;background:rgba(148,163,184,.2)}
+.squad-card>div{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) 52px 96px;align-items:center;gap:8px}
 .squad-card b{font-size:15px;overflow-wrap:anywhere}
-.squad-card small{color:#cbd5e1;font-size:13px}
-.view-home>.teams-panel,.view-teams>:not(.admin-head):not(.teams-panel):not(.notice){display:none}
+.squad-card>div>span{text-align:center;font-weight:700}
+.squad-card small{text-align:right;opacity:.75;font-size:13px}
 .pc-bidder span{display:block;font-size:12px;color:#475569}
 .pc-bidder b{display:block;font-size:22px;color:#0f172a}
 .bid-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
-.bid-grid button.bid-card{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;height:100%;margin:0;padding:14px;border-radius:14px;background:#fff;color:#0f172a;border:2px solid #cbd5e1}
-.bid-grid button.bid-card.top{background:#fff;border:3px solid #f5c542}
+.bid-grid button.bid-card{display:flex;flex-direction:column;align-items:center;gap:7px;width:100%;height:100%;margin:0;padding:16px;border-radius:14px;background:linear-gradient(145deg,#102653,#1b3c72);color:#fff;border:1px solid #526b94;box-shadow:0 4px 12px #08152b30}
+.bid-grid button.bid-card span,.bid-grid button.bid-card small{color:#d5e2f4}
+.bid-grid button.bid-card.top{background:linear-gradient(145deg,#163363,#214b81);border:2px solid #f5c542}
+.bid-grid button.bid-card.top span{color:#f5c542}
+.team-grid .team-card{background:linear-gradient(145deg,#102653,#1b3c72);color:#fff;border:1px solid #526b94;border-radius:14px;box-shadow:0 4px 12px #08152b30}
+.team-grid .team-card small{color:#d5e2f4}
+.team-export{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.view-teams .admin-head,.view-teams .restart-panel{display:block!important}
 .bid-card img{width:56px;height:56px;object-fit:contain}
 .auction-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:16px;border-top:2px solid #cbd5e1;clear:both}
 @media(max-width:640px){.pc{grid-template-columns:1fr}.pc-photo{width:100%;max-width:260px;margin:0 auto}.pc-stats{grid-template-columns:repeat(3,1fr)}}
@@ -422,6 +428,7 @@ function Admin() {
   const [players, setPlayers] = useState([])
   const [nameMatches, setNameMatches] = useState([])
   const [showTeams, setShowTeams] = useState(false)
+  const [swapPlayerId, setSwapPlayerId] = useState(null)
   const [teams, setTeams] = useState([])
   const [settings, setSettings] = useState(null)
   const [current, setCurrent] = useState(null)
@@ -445,14 +452,26 @@ function Admin() {
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(Boolean(sessionStorage.getItem(TOKEN_KEY)))
   const [restartChoiceOpen, setRestartChoiceOpen] = useState(false)
+  const loadVersion = useRef(0)
+  const historyVersion = useRef(0)
+  const playerNames = useRef(new Map())
   const stats = usePlayerStats(current?.current_player_id)
 
-  async function load(activeToken = token) {
+  async function load(activeToken = token, refreshHistory = true) {
     if (!activeToken) return
 
-    const { data, error } = await supabase.rpc('admin_get_dashboard', {
-      p_admin_token: activeToken
-    })
+    const version = ++loadVersion.current
+    if (refreshHistory) {
+      const historyRequest = ++historyVersion.current
+      void supabase.rpc('admin_history_options', { p_admin_token: activeToken }).then(({ data, error }) => {
+        if (historyRequest !== historyVersion.current) return
+        if (error) setStatus(error.message)
+        else setNameMatches(data || [])
+      })
+    }
+    const dashboard = await supabase.rpc('admin_get_dashboard', { p_admin_token: activeToken })
+    if (version !== loadVersion.current) return
+    const { data, error } = dashboard
 
     if (error) {
       sessionStorage.removeItem(TOKEN_KEY)
@@ -464,8 +483,9 @@ function Admin() {
 
     setPlayers(data?.players || [])
 
-    supabase.rpc('admin_name_suggestions', { p_admin_token: activeToken })
-      .then(({ data: matches }) => setNameMatches(matches || []))
+    playerNames.current = new Map((data?.players || []).map(p => [
+      p.id, JSON.stringify([p.name, p.date_of_birth, p.jersey_number])
+    ]))
     setTeams(data?.teams || [])
     setSettings(data?.settings || null)
     setCurrent(data?.state || null)
@@ -485,14 +505,32 @@ function Admin() {
 
   useEffect(() => {
     if (!token) return
+    let refreshTimer
+    let needsHistory = false
+    const scheduleLoad = (refreshHistory = false) => {
+      needsHistory = needsHistory || refreshHistory === true
+      clearTimeout(refreshTimer)
+      refreshTimer = setTimeout(() => {
+        const refresh = needsHistory
+        needsHistory = false
+        void load(token, refresh)
+      }, 250)
+    }
     const channel = supabase.channel('admin-dashboard-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, () => load(token))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'teams' }, () => load(token))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_state' }, () => load(token))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, () => load(token))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, payload => {
+        const p = payload.new
+        const signature = p?.id ? JSON.stringify([p.name, p.date_of_birth, p.jersey_number]) : null
+        scheduleLoad(payload.eventType !== 'UPDATE' || !p?.id || playerNames.current.get(p.id) !== signature)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'teams' }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_state' }, scheduleLoad)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, scheduleLoad)
       .subscribe()
 
-    return () => supabase.removeChannel(channel)
+    return () => {
+      clearTimeout(refreshTimer)
+      supabase.removeChannel(channel)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
 
@@ -508,7 +546,8 @@ function Admin() {
       if (error) throw error
 
       setStatus(successMessage)
-      await load(token)
+      await load(token, !['auction_admin_action', 'auction_team_bid', 'sell_current_player',
+        'update_auction_settings', 'set_common_team_purse'].includes(name))
       return true
     } catch (err) {
       setStatus(err.message || 'Action failed.')
@@ -900,6 +939,34 @@ function Admin() {
     }
   }
 
+  // The SQL function returns candidates for each registered player.
+  const swapMatchesFor = player => {
+    const own = nameMatches.filter(m => m.player_id === player.id)
+    const unique = [...new Map(own.map(m => [m.history_id, m])).values()]
+    // Keep every candidate available so an unlinked match can be selected.
+    return unique
+  }
+
+  async function pickHistory(playerId, historyId, side) {
+    setBusy(true)
+    setStatus('')
+    try {
+      const { error } = await supabase.rpc('admin_pick_history', {
+        p_admin_token: token,
+        p_player_id: playerId,
+        p_history_id: historyId,
+        p_keep: side
+      })
+      if (error) throw error
+      setSwapPlayerId(null)
+      setStatus('Player data updated.')
+      void load(token)
+    } catch (err) {
+      setStatus(err.message || 'Action failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
   const genuinePlayers = players.filter(p => !p.is_test)
   const currentPlayer = genuinePlayers.find(p => p.id === current?.current_player_id)
   const highestTeam = teams.find(t => t.id === current?.highest_bid_team_id)
@@ -924,6 +991,14 @@ function Admin() {
           <h1>Admin Dashboard</h1>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            className="small secondary"
+            disabled={busy}
+            onClick={() => setRestartChoiceOpen(true)}
+          >
+            Restart Auction
+          </button>
           <button
             className={settings?.registration_open ? 'small' : 'small secondary'}
             onClick={() => updateRegistrationSetting(!settings?.registration_open)}
@@ -952,37 +1027,28 @@ function Admin() {
       {status && <div className="notice">{status}</div>}
     </div>
 
-    {nameMatches.length > 0 && <div className="panel">
-      <h2>Possible same player</h2>
-      {nameMatches.map(m => <div
-        key={`${m.player_id}-${m.old_name}`}
-        style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 10 }}
-      >
-        <b>Jersey {m.jersey_number}</b>
-        {['left', 'right'].map(side => <button
-          key={side}
-          className="small secondary"
-          disabled={busy}
-          onClick={() => {
-            const keep = side === 'left' ? m.old_name : m.new_name
-            if (!window.confirm(`Same player? "${keep}" name will be kept.`)) return
-            runRpc('admin_resolve_name', {
-              p_player_id: m.player_id,
-              p_old_name: m.old_name,
-              p_keep: side
-            }, `Name saved: ${keep}`)
-          }}
-        >
-          {side === 'left' ? `Keep Left: ${m.old_name} (old)` : `Keep Right: ${m.new_name} (new)`}
-        </button>)}
-      </div>)}
+    {restartChoiceOpen && <div className="panel restart-panel">
+      <h2>Choose Restart Option</h2>
+      <p className="muted">Choose what happens to sold players.</p>
+      <div className="form">
+        <button type="button" disabled={busy} onClick={() => restartAuction('unsold_all')}>
+          Restart – All Players Unsold
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => restartAuction('keep_sold')}>
+          Restart – Keep Sold Players with Existing Teams
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => setRestartChoiceOpen(false)}>
+          Cancel
+        </button>
+      </div>
     </div>}
 
-    <div className="panel teams-panel">
+    {showTeams && <div className="panel teams-panel">
       <button type="button" className="small secondary" onClick={() => setShowTeams(false)}>
         ← Back
       </button>
       <h2>Teams & common purse</h2>
+      {status && <div className="notice">{status}</div>}
 
       <form className="form" onSubmit={addTeam}>
         <label>New team name
@@ -1124,8 +1190,8 @@ function Admin() {
       >
         ← Back to Auction
       </button>
-    </div>
-
+    </div>}
+    {!showTeams && <>
     <div id="auction-controls" className="panel">
       <h2>Auction controls</h2>
       <div className="row wrap">
@@ -1244,70 +1310,6 @@ function Admin() {
       </div>}
     </div>
 
-    <div className="panel">
-      <h2>Restart auction</h2>
-      <p className="muted">
-        Choose how sold players should be handled. Genuine player registrations, registration numbers and uploaded photos will be preserved. Test players will be removed.
-      </p>
-
-      <button
-        className="secondary"
-        disabled={busy}
-        onClick={() => setRestartChoiceOpen(true)}
-      >
-        Restart Auction
-      </button>
-
-      {restartChoiceOpen && <div
-        className="panel"
-        style={{
-          marginTop: 16,
-          border: '2px solid #cbd5e1',
-          background: '#1d68b3'
-        }}
-      >
-        <h3>Choose Restart Option</h3>
-        <p className="muted">
-          Select what should happen to players who have already been sold.
-        </p>
-
-        <div className="form">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => restartAuction('unsold_all')}
-          >
-            Restart – All Players Unsold
-          </button>
-
-          <small style={{ color: '#475569' }}>
-            All sold players will return to the auction pool. Team assignments and sold prices will be cleared.
-          </small>
-
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => restartAuction('keep_sold')}
-          >
-            Restart – Keep Sold Players with Existing Teams
-          </button>
-
-          <small style={{ color: '#475569' }}>
-            Sold players will stay with their current teams. Their sold prices will be deducted from the configured purse.
-          </small>
-
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => setRestartChoiceOpen(false)}
-          >
-            Cancel
-          </button>
-        </div>
-      </div>}
-    </div>
 
     <div className="panel">
       <div className="row spread">
@@ -1333,6 +1335,7 @@ function Admin() {
               <th>Jersey Number</th>
               <th>Age / Role</th>
               <th>Status</th>
+              <th>Swap</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -1349,6 +1352,15 @@ function Admin() {
               <td>{p.age} · {p.role}</td>
               <td>{p.status}</td>
               <td>
+                {swapMatchesFor(p).length > 0 ? <button
+                  type="button"
+                  className="small secondary"
+                  onClick={() => setSwapPlayerId(swapPlayerId === p.id ? null : p.id)}
+                >
+                  Swap ⇄
+                </button> : '—'}
+              </td>
+              <td>
                 <div className="row wrap">
                   <button className="small secondary" onClick={() => startEditPlayer(p)} disabled={busy}>
                     Edit
@@ -1360,7 +1372,7 @@ function Admin() {
               </td>
             </tr>,
             editingPlayer?.id === p.id && <tr key={`${p.id}-edit`}>
-              <td colSpan="6">
+              <td colSpan="7">
                 <div className="panel" style={{ position: 'sticky', left: 0, maxWidth: 'calc(100vw - 72px)', border: '2px solid #f5c542' }}>
         <h3>Edit Player — #{editingPlayer.registration_no}</h3>
         <p className="muted">Player photo and registration number will remain unchanged.</p>
@@ -1420,12 +1432,43 @@ function Admin() {
         </form>
       </div>
               </td>
+            </tr>,
+            swapPlayerId === p.id && swapMatchesFor(p).length > 0 && <tr key={`${p.id}-swap`}>
+              <td colSpan="7">
+                <div style={{ position: 'sticky', left: 0, maxWidth: 'calc(100vw - 72px)' }}>
+                  {swapMatchesFor(p).map(m => <div key={m.history_id} style={{ marginBottom: 12 }}>
+                    <div><b>Old:</b> {m.old_name} · {m.matches} M · {m.runs} Runs · {m.wickets} Wkts {m.linked && m.player_id === p.id && <b>✓ Linked</b>}</div>
+                    <div className="row wrap" style={{ marginTop: 8 }}>
+                      {[
+                        ['left', `Keep Left: ${m.old_name}`],
+                        ['right', `Keep Right: ${m.new_name}`],
+                        ...(m.linked && m.player_id === p.id ? [['unlink', 'Unlink']] : [])
+                      ].map(([side, label]) => <button
+                        key={side}
+                        type="button"
+                        className="small secondary"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (!window.confirm(`${label}?`)) return
+                          await pickHistory(p.id, m.history_id, side)
+                        }}
+                      >
+                        {label}
+                      </button>)}
+                      <button type="button" className="small secondary" onClick={() => setSwapPlayerId(null)}>
+                        No Swap
+                      </button>
+                    </div>
+                  </div>)}
+                </div>
+              </td>
             </tr>])}
             {!genuinePlayers.length && <tr><td colSpan="6">No registrations yet.</td></tr>}
           </tbody>
         </table>
       </div>
     </div>
+    </>}
   </section>
 }
 
@@ -1537,8 +1580,27 @@ function Auction() {
   </section>
 }
 
+async function downloadTeamExcel(team, soldPlayers) {
+  const XLSX = await import('xlsx')
+  const rows = soldPlayers.map(p => ({
+    'Team': team.name,
+    'Registration No.': p.registration_no,
+    'Player Name': p.name,
+    'Jersey Number': p.jersey_number ?? '',
+    'Age': p.age,
+    'Role': p.role,
+    'Status': p.status
+  }))
+  const sheet = XLSX.utils.json_to_sheet(rows)
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, sheet, 'Players')
+  const filename = String(team.name || 'team').replace(/[<>:"/\\|?*]/g, '_')
+  XLSX.writeFile(book, filename + '-players.xlsx')
+}
+
 function Teams() {
   const [teams, setTeams] = useState([])
+  const [downloadError, setDownloadError] = useState('')
 
   async function load() {
     const { data } = await supabase
@@ -1563,6 +1625,7 @@ function Teams() {
     <div>
       <div className="eyebrow">SQUAD DIRECTORY</div>
       <h1>Teams & Players</h1>
+      {downloadError && <div className="notice">{downloadError}</div>}
     </div>
 
     {teams.map(t => {
@@ -1578,7 +1641,24 @@ function Teams() {
               : <span style={{ fontSize: 32 }}>🏏</span>}
             <h2>{t.name}</h2>
           </div>
-          <b>{soldPlayers.length} players</b>
+          <div className="team-export">
+            <b>{soldPlayers.length} players</b>
+            <button
+              type="button"
+              className="small secondary"
+              disabled={!soldPlayers.length}
+              onClick={async () => {
+                setDownloadError('')
+                try {
+                  await downloadTeamExcel(t, soldPlayers)
+                } catch (err) {
+                  setDownloadError(err.message || 'Excel download failed.')
+                }
+              }}
+            >
+              Download Team
+            </button>
+          </div>
         </div>
 
         <div className="squad">
@@ -1588,7 +1668,8 @@ function Teams() {
               : <span className="no-photo">🏏</span>}
             <div>
               <b>{p.name}</b>
-              <small>Jersey Number {p.jersey_number ?? '—'}</small>
+              <span>#{p.jersey_number ?? '—'}</span>
+              <small>{p.role}</small>
             </div>
           </div>)}
         </div>
